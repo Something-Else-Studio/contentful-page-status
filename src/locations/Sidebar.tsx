@@ -37,6 +37,7 @@ import {
 	clearReferenceCache,
 } from "../lib/references";
 import { doPublish, doReversePublish } from "../lib/publish";
+import { describePublishDetail, linkTargetUrl } from "../lib/publishError";
 import { logError } from "../lib/debug";
 
 type Status = "Idle" | "Reading" | "Complete" | "Error" | "Publishing";
@@ -79,6 +80,8 @@ const Sidebar = () => {
 		ReturnType<typeof buildReferenceInformation>
 	>();
 	const [publishStatus, setPublishStatus] = useState<IPublishStatus>();
+	/** True when the last publish settled with ok=false (keeps the Refresh recovery visible). */
+	const [publishFailed, setPublishFailed] = useState(false);
 	const [progress, setProgress] = useState<IProgressStatus>({
 		processed: 0,
 		total: 0,
@@ -128,6 +131,7 @@ const Sidebar = () => {
 		setError(undefined);
 		setProgress({ processed: 0, total: 0, isComplete: false });
 		setPublishStatus(undefined);
+		setPublishFailed(false);
 		setShowScheduleOptions(false);
 	}, []);
 
@@ -277,6 +281,7 @@ const Sidebar = () => {
 	const handlePublish = useCallback(() => {
 		if (!information) return;
 		setStatus("Publishing");
+		setPublishFailed(false);
 
 		const selectedSafeRoots = upstreamRoots.filter(
 			(r) => r.safe && selectedRootIds.has(r.entry.sys.id),
@@ -303,12 +308,15 @@ const Sidebar = () => {
 				: doPublish(information, sdk, setPublishStatus);
 		publish
 			.then((ok) => {
-				// Always finish (reset + clear cache + Idle note) so we never get stuck
-				// in the Publishing UI (even when per-item publish failed with e.g. VersionMismatch).
-				// The Publishing note (with errored list + recovery Refresh button) will have
-				// already informed the user; on settle we return to Idle so they can Refresh
-				// immediately with fresh data.
-				finishPublishSuccess();
+				if (ok) {
+					finishPublishSuccess();
+					return;
+				}
+				// Failure: stay on the Publishing note so the per-item reasons (and
+				// per-field/locale broken-link details) remain visible. The Refresh
+				// button in that note resets state; drop the cache so it rescans fresh.
+				setPublishFailed(true);
+				clearReferenceCache(entryId);
 			})
 			.catch((err) => {
 				logError("Error publishing", err);
@@ -317,6 +325,7 @@ const Sidebar = () => {
 	}, [
 		information,
 		finishPublishSuccess,
+		entryId,
 		sdk,
 		isRootEntry,
 		upstreamRoots,
@@ -326,6 +335,7 @@ const Sidebar = () => {
 	const handleScheduledPublish = useCallback(() => {
 		if (!information || !scheduledDate) return;
 		setStatus("Publishing");
+		setPublishFailed(false);
 
 		const selectedSafeRoots = upstreamRoots.filter(
 			(r) => r.safe && selectedRootIds.has(r.entry.sys.id),
@@ -352,12 +362,15 @@ const Sidebar = () => {
 				: doPublish(information, sdk, setPublishStatus, scheduledDate);
 		publish
 			.then((ok) => {
-				// Always finish (reset + clear cache + Idle note) so we never get stuck
-				// in the Publishing UI (even when per-item publish failed with e.g. VersionMismatch).
-				// The Publishing note (with errored list + recovery Refresh button) will have
-				// already informed the user; on settle we return to Idle so they can Refresh
-				// immediately with fresh data.
-				finishPublishSuccess();
+				if (ok) {
+					finishPublishSuccess();
+					return;
+				}
+				// Failure: stay on the Publishing note so the per-item reasons (and
+				// per-field/locale broken-link details) remain visible. The Refresh
+				// button in that note resets state; drop the cache so it rescans fresh.
+				setPublishFailed(true);
+				clearReferenceCache(entryId);
 			})
 			.catch((err) => {
 				logError("Error scheduling publish", err);
@@ -366,6 +379,7 @@ const Sidebar = () => {
 	}, [
 		information,
 		finishPublishSuccess,
+		entryId,
 		sdk,
 		scheduledDate,
 		isRootEntry,
@@ -477,25 +491,58 @@ const Sidebar = () => {
 							{publishStatus.isScheduled ? "Scheduled" : "Published"}:{" "}
 							{publishStatus.published}/{publishStatus.total}
 						</Text>
-						{publishStatus.errors > 0 && (
+						{(publishStatus.errors > 0 || publishFailed) && (
 							<>
 								<Text fontColor="red900">Errors: {publishStatus.errors}</Text>
 								<List>
-									{publishStatus.errored.map((s: EntityMetaSysProps) => (
-										<ListItem key={s.id}>
-											<a
-												href={getEditorEntry(s)}
-												target="_blank"
-												rel="noreferrer"
-											>
-												{s.type} {s.id}
-											</a>
-										</ListItem>
-									))}
+									{(publishStatus.errorItems ?? []).length > 0
+										? (publishStatus.errorItems ?? []).map((item, idx) => (
+												<ListItem key={`${item.sys.id}-${idx}`}>
+													<a
+														href={getEditorEntry(item.sys)}
+														target="_blank"
+														rel="noreferrer"
+													>
+														{item.sys.type} {item.sys.id}
+													</a>
+													: {item.failure.message}
+													{item.failure.code ? ` (${item.failure.code})` : ""}
+													{(item.failure.details ?? []).map((d, di) => {
+														const href = d.link
+															? linkTargetUrl(d.link, item.sys)
+															: undefined;
+														return (
+															<div key={di}>
+																{describePublishDetail(d)}
+																{href && (
+																	<>
+																		{" "}
+																		<a href={href} target="_blank" rel="noreferrer">
+																			look up in this space
+																		</a>
+																	</>
+																)}
+															</div>
+														);
+													})}
+													{item.failure.requestId && (
+														<div>Request ID: {item.failure.requestId}</div>
+													)}
+												</ListItem>
+											))
+										: publishStatus.errored.map((s: EntityMetaSysProps) => (
+												<ListItem key={s.id}>
+													<a
+														href={getEditorEntry(s)}
+														target="_blank"
+														rel="noreferrer"
+													>
+														{s.type} {s.id}
+													</a>
+												</ListItem>
+											))}
 								</List>
-								{/* Recovery button so the user is never stuck in the Publishing
-								    note (as happened with VersionMismatch). finish* paths now
-								    also guarantee we leave "Publishing" state. */}
+								{/* Recovery button: always shown on failure so the user is never stuck. */}
 								<Button onClick={handleRefresh} variant="secondary">
 									Refresh
 								</Button>
@@ -588,7 +635,12 @@ const Sidebar = () => {
 				label?: string;
 				slug?: string;
 				errors?: { message?: string }[];
-				referrers?: { referrerLabel?: string; referrerEntryId: string }[];
+				referrers?: {
+					referrerLabel?: string;
+					referrerEntryId: string;
+					field?: string;
+					locale?: string;
+				}[];
 			};
 			const sys = err.sys as unknown as IEditorLinkSys;
 			return {
@@ -597,7 +649,24 @@ const Sidebar = () => {
 				slug: details.slug ?? "",
 				message: details.errors?.[0]?.message ?? "Cannot be published",
 				referrers: (details.referrers ?? [])
-					.map((r) => r.referrerLabel || r.referrerEntryId)
+					.filter(
+						(r, i, arr) =>
+							arr.findIndex(
+								(o) =>
+									o.referrerEntryId === r.referrerEntryId &&
+									o.field === r.field &&
+									o.locale === r.locale,
+							) === i,
+					)
+					.map((r) => {
+						const where = [
+							r.field ? `field ${r.field}` : "",
+							r.locale ? r.locale : "",
+						]
+							.filter(Boolean)
+							.join(", ");
+						return `${r.referrerLabel || r.referrerEntryId}${where ? ` (${where})` : ""}`;
+					})
 					.join(", "),
 				href: safeEditorLink(sys),
 			};

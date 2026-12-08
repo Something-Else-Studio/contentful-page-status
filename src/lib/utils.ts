@@ -78,23 +78,57 @@ export function getEntrySlug(entry: EntryProps<KeyValueMap>): string {
 	return getEntryLabel(entry);
 }
 
-export function getLinksFromEntry(entry: EntryProps<KeyValueMap>) {
-	const links: { type: "Entry" | "Asset"; id: string }[] = [];
+export interface IEntryLink {
+	type: "Entry" | "Asset";
+	id: string;
+	/** Field id the link was found in. */
+	field?: string;
+	/** Locale code the link was found in. */
+	locale?: string;
+}
 
+function collectLinks(
+	node: unknown,
+	out: { type: "Entry" | "Asset"; id: string }[],
+	depth = 0,
+): void {
+	if (!node || typeof node !== "object" || depth > 50) return;
+	if (Array.isArray(node)) {
+		node.forEach((n) => collectLinks(n, out, depth + 1));
+		return;
+	}
+	const obj = node as { sys?: { type?: string; linkType?: string; id?: string } };
+	if (
+		obj.sys?.type === "Link" &&
+		(obj.sys.linkType === "Entry" || obj.sys.linkType === "Asset") &&
+		typeof obj.sys.id === "string"
+	) {
+		out.push({ type: obj.sys.linkType, id: obj.sys.id });
+		return;
+	}
+	// Rich Text (embedded entries/assets, hyperlinks) nests links under node.data.target
+	Object.values(node as Record<string, unknown>).forEach((v) =>
+		collectLinks(v, out, depth + 1),
+	);
+}
+
+/**
+ * Every Entry/Asset link in the entry, across ALL locales and including links nested
+ * inside Rich Text documents, each tagged with its field and locale.
+ */
+export function getLinksFromEntry(entry: EntryProps<KeyValueMap>): IEntryLink[] {
+	const links: IEntryLink[] = [];
 	if (!entry.fields) return links;
 
-	Object.values(entry.fields).forEach((fieldValue) => {
-		const value = fieldValue["en-US"] || Object.values(fieldValue)[0];
-
-		if (Array.isArray(value)) {
-			value.forEach((item) => {
-				if (item?.sys?.type === "Link") {
-					links.push({ type: item.sys.linkType, id: item.sys.id });
-				}
-			});
-		} else if (value?.sys?.type === "Link") {
-			links.push({ type: value.sys.linkType, id: value.sys.id });
-		}
+	Object.entries(entry.fields).forEach(([field, fieldValue]) => {
+		if (!fieldValue || typeof fieldValue !== "object") return;
+		Object.entries(fieldValue as Record<string, unknown>).forEach(
+			([locale, value]) => {
+				const found: { type: "Entry" | "Asset"; id: string }[] = [];
+				collectLinks(value, found);
+				found.forEach((l) => links.push({ ...l, field, locale }));
+			},
+		);
 	});
 
 	return links;

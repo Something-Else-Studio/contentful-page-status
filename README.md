@@ -53,6 +53,10 @@ The sidebar does not scan automatically when you open an entry — click **Refre
 - No more hunting for unpublished dependencies
 - Progress tracking shows what's being published in real-time
 
+### 🧯 Clear Publish Errors
+- When a publish fails, the sidebar shows Contentful's reason, plus each broken link with its field, locale and a link to open the target
+- The pre-publish scan also checks Rich Text links and every locale, so missing targets are flagged before you publish
+
 ### 📅 Scheduled Publishing
 - Schedule your content AND all its dependencies for future publication
 - Perfect for coordinated content releases

@@ -38,7 +38,8 @@ The app's main purpose is to:
 │ │ ├── debug.ts           # debugLog/debugError gated by DEBUG_ENABLED; logError always on for operational failures
 │ │ ├── utils.ts           # Pure helpers: ROOT_CONTENT_TYPES, getEntryLabel, getEditorEntry, etc.
 │ │ ├── references.ts      # Fetch logic: fetchReferencesIteratively, fetchUpstreamRoots, buildReferenceInformation, cache
-│ │ └── publish.ts         # Publish orchestration: doPublish, doReversePublish
+│ │ ├── publish.ts         # Publish orchestration: doPublish, doReversePublish
+│ │ └── publishError.ts    # parsePublishError: CMA/App SDK/bulk-action errors -> message + per-field/locale link details
 │ ├── locations/
 │ │ ├── Sidebar.tsx        # React component only (~300 lines)
 │ │ └── ConfigScreen.tsx   # App configuration screen (allows customizing ROOT_CONTENT_TYPES via installation parameters)
@@ -208,12 +209,15 @@ await sdk.cma.scheduledAction.create({
 
 The app handles several error scenarios:
 - Missing references (shows as named blocking errors in UI); unpublished/archived linked pages and duplicate slugs (non-blocking warnings)
-- Publishing failures (e.g. VersionMismatch 409 from stale `sys.version` on CMA publish, or other errors) — caught per-item, shown live in the Publishing progress Note (with list of errored ids + a Refresh recovery button), and the promise always settles so the UI returns to the Idle "Publish complete. Refresh to check status." note (never stuck). Cache is cleared and fresh entity GETs are done immediately before publish to mitigate.
+- Publishing failures (e.g. VersionMismatch 409 from stale `sys.version` on CMA publish, or other errors) — caught per-item, shown live in the Publishing progress Note (with list of errored ids + a Refresh recovery button), and the promise always settles: on success the UI returns to the Idle "Publish complete. Refresh to check status." note; on failure it stays on the Publishing note (reasons + Refresh button) until the user clicks Refresh. Cache is cleared and fresh entity GETs are done immediately before publish to mitigate.
 - API rate limits (should implement retry logic if needed)
 
 When an entry or asset is reported as missing or inaccessible, the app tracks which entry (and content type) referenced it. "Entry not found" and "Missing asset" console messages include this referrer info (e.g. `Entry not found: <id> (referenced from: Entry <refId> [contentType])`) so you can locate the broken reference. The same referrer data is attached to the error object as `details.referrers` for potential UI use.
 
-Publish-time errors such as `VersionMismatch` (HTTP 409 with `X-Contentful-Version` header) are logged via `logError` (always on) and surfaced in the in-progress UI; they no longer leave the sidebar stuck because the publish promise is always settled back to Idle and the references cache + pre-publish GETs protect against the common stale-version case after a prior publish + "Refresh to check".
+Publish-time errors such as `VersionMismatch` (HTTP 409 with `X-Contentful-Version` header) are logged via `logError` (always on) and surfaced in the in-progress UI; they no longer leave the sidebar stuck (the Refresh button in the Publishing note always recovers) and the references cache + pre-publish GETs protect against the common stale-version case after a prior publish + "Refresh to check".
+
+### Publish failure reasons
+`parsePublishError()` (`src/lib/publishError.ts`) parses what a publish call rejects with (CMA errors carry a JSON string in `message`; App SDK errors may carry `details`/`data`; bulk/scheduled action payloads use `error`). It extracts message, status, code (e.g. `UnresolvedLinks`), requestId and `details.errors[]` (name, field, locale from `path`, `link {id, linkType}`). `IPublishStatus.errorItems` carries one `{sys, failure}` per failed entity (including the main entry), and the Publishing note shows the reason, per-field/locale details and a link to each broken target. On failure the sidebar now stays on that note (Refresh resets) instead of flipping straight to Idle. `getLinksFromEntry` scans all locales and Rich Text nodes (`data.target`), so the pre-publish scan names missing targets with their field/locale in blockers.
 
 ## Performance Considerations
 

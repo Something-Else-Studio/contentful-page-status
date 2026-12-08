@@ -1,7 +1,13 @@
 import type { SidebarAppSDK } from "@contentful/app-sdk";
 import type { EntityMetaSysProps, EntryProps, KeyValueMap } from "contentful-management";
-import type { IReferenceInformation, IPublishStatus, IUpstreamRoot } from "./types";
+import type {
+	IPublishErrorItem,
+	IReferenceInformation,
+	IPublishStatus,
+	IUpstreamRoot,
+} from "./types";
 import { logError } from "./debug";
+import { parsePublishError } from "./publishError";
 
 export async function doPublish(
 	information: IReferenceInformation,
@@ -21,15 +27,29 @@ export async function doPublish(
 	let published = 0;
 	let errors = 0;
 	const errored: EntityMetaSysProps[] = [];
+	const errorItems: IPublishErrorItem[] = [];
 	const scheduledActionIds: string[] = [];
 
 	const isScheduled = !!scheduledTime;
+
+	const report = () =>
+		setStatus({
+			total,
+			published,
+			errors,
+			errored,
+			errorItems,
+			isScheduled,
+			scheduledTime,
+			scheduledActionIds,
+		});
 
 	setStatus({
 		total,
 		published: 0,
 		errors: 0,
 		errored: [],
+		errorItems: [],
 		isScheduled,
 		scheduledTime,
 		scheduledActionIds,
@@ -104,11 +124,12 @@ export async function doPublish(
 				await publishImmediately("asset", asset.sys.id, asset);
 			}
 			published++;
-		} catch {
+		} catch (error) {
 			errors++;
 			errored.push(asset.sys);
+			errorItems.push({ sys: asset.sys, failure: parsePublishError(error) });
 		}
-		setStatus({ total, published, errors, errored, isScheduled, scheduledTime, scheduledActionIds });
+		report();
 	}
 
 	for (const entry of [...draftEntries, ...updatedEntries]) {
@@ -124,16 +145,19 @@ export async function doPublish(
 				await publishImmediately("entry", entry.sys.id, entry);
 			}
 			published++;
-		} catch {
+		} catch (error) {
 			errors++;
 			errored.push(entry.sys);
+			errorItems.push({ sys: entry.sys, failure: parsePublishError(error) });
 		}
-		setStatus({ total, published, errors, errored, isScheduled, scheduledTime, scheduledActionIds });
+		report();
 	}
 
 	if (errors === 0) {
+		let mainSys: EntityMetaSysProps | undefined;
 		try {
 			if (overrideEntry) {
+				mainSys = overrideEntry.entry.sys as EntityMetaSysProps;
 				if (isScheduled && scheduledTime) {
 					await schedulePublish(
 						"entry",
@@ -146,6 +170,7 @@ export async function doPublish(
 				}
 			} else {
 				const entrySys = sdk.entry.getSys();
+				mainSys = entrySys as unknown as EntityMetaSysProps;
 				if (isScheduled && scheduledTime) {
 					await schedulePublish(
 						"entry",
@@ -160,6 +185,25 @@ export async function doPublish(
 		} catch (error) {
 			logError("Error with main entry:", error);
 			errors++;
+			// If getSys() itself threw, mainSys is unset: fall back to a valid minimal sys built
+			// from sdk.ids (so editor links still resolve) so the error count and list never disagree.
+			const failedSys =
+				mainSys ??
+				({
+					type: "Entry",
+					id: sdk.ids?.entry ?? "this entry",
+					space: { sys: { type: "Link", linkType: "Space", id: sdk.ids?.space } },
+					environment: {
+						sys: {
+							type: "Link",
+							linkType: "Environment",
+							id: sdk.ids?.environmentAlias ?? sdk.ids?.environment,
+						},
+					},
+				} as unknown as EntityMetaSysProps);
+			errored.push(failedSys);
+			errorItems.push({ sys: failedSys, failure: parsePublishError(error) });
+			report();
 		}
 	}
 
@@ -182,6 +226,7 @@ export async function republishRoot(
 	let published = 0;
 	let errors = 0;
 	const errored: EntityMetaSysProps[] = [];
+	const errorItems: IPublishErrorItem[] = [];
 	const scheduledActionIds: string[] = [];
 
 	const isScheduled = !!scheduledTime;
@@ -191,6 +236,7 @@ export async function republishRoot(
 		published: 0,
 		errors: 0,
 		errored: [],
+		errorItems: [],
 		isScheduled,
 		scheduledTime,
 		scheduledActionIds,
@@ -229,9 +275,13 @@ export async function republishRoot(
 		logError("Error republishing root entry:", error);
 		errors++;
 		errored.push(rootEntry.sys as EntityMetaSysProps);
+		errorItems.push({
+			sys: rootEntry.sys as EntityMetaSysProps,
+			failure: parsePublishError(error),
+		});
 	}
 
-	setStatus({ total, published, errors, errored, isScheduled, scheduledTime, scheduledActionIds });
+	setStatus({ total, published, errors, errored, errorItems, isScheduled, scheduledTime, scheduledActionIds });
 
 	return errors === 0;
 }
@@ -245,15 +295,36 @@ export async function doReversePublish(
 	options?: { skipComponentPublish?: boolean },
 ): Promise<boolean> {
 	let ok = true;
+	// Failures from earlier steps, carried into every later status so the final
+	// status shown to the user still lists them (each step resets its own counters).
+	const carried: IPublishErrorItem[] = [];
+	let lastStatus: IPublishStatus | undefined;
+
+	const merged = (s: IPublishStatus): IPublishStatus => ({
+		...s,
+		errors: s.errors + carried.length,
+		errored: [...carried.map((c) => c.sys), ...s.errored],
+		errorItems: [...carried, ...(s.errorItems ?? [])],
+	});
+	const stepStatus = (s: IPublishStatus) => {
+		lastStatus = s;
+		setStatus(merged(s));
+	};
+	const finishStep = () => {
+		if (lastStatus?.errorItems) carried.push(...lastStatus.errorItems);
+		lastStatus = undefined;
+	};
 
 	if (!options?.skipComponentPublish) {
-		const componentOk = await doPublish(information, sdk, setStatus, scheduledTime);
+		const componentOk = await doPublish(information, sdk, stepStatus, scheduledTime);
 		if (!componentOk) ok = false;
+		finishStep();
 	}
 
 	for (const root of upstreamRoots.filter((r) => r.safe)) {
-		const rootOk = await republishRoot(root.entry, sdk, setStatus, scheduledTime);
+		const rootOk = await republishRoot(root.entry, sdk, stepStatus, scheduledTime);
 		if (!rootOk) ok = false;
+		finishStep();
 	}
 
 	return ok;
