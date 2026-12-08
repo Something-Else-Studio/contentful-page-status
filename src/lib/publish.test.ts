@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import { doPublish, doReversePublish } from "./publish";
+import { getEditorEntry } from "./utils";
 
 const info: any = {
 	draftAssets: [],
@@ -50,7 +51,7 @@ describe("doPublish error reporting", () => {
 describe("doPublish when the entry sys cannot be read", () => {
 	it("still lists a fallback item so the error count matches the list", async () => {
 		const sdk: any = {
-			ids: { entry: "abc123" },
+			ids: { entry: "abc123", space: "sp1", environment: "master" },
 			entry: {
 				getSys: () => {
 					throw new Error("sys unavailable");
@@ -66,6 +67,10 @@ describe("doPublish when the entry sys cannot be read", () => {
 		expect(last.errorItems).toHaveLength(1);
 		expect(last.errored).toHaveLength(1);
 		expect(last.errorItems[0].sys).toMatchObject({ type: "Entry", id: "abc123" });
+		// the fallback sys is complete enough for the sidebar's editor link (no "/" fallback)
+		expect(getEditorEntry(last.errorItems[0].sys)).toBe(
+			"https://app.contentful.com/spaces/sp1/environments/master/entries/abc123",
+		);
 	});
 });
 

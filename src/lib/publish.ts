@@ -185,11 +185,22 @@ export async function doPublish(
 		} catch (error) {
 			logError("Error with main entry:", error);
 			errors++;
-			// If getSys() itself threw, mainSys is unset: fall back to a minimal item so the
-			// error count and the list never disagree.
+			// If getSys() itself threw, mainSys is unset: fall back to a valid minimal sys built
+			// from sdk.ids (so editor links still resolve) so the error count and list never disagree.
 			const failedSys =
 				mainSys ??
-				({ type: "Entry", id: sdk.ids?.entry ?? "this entry" } as unknown as EntityMetaSysProps);
+				({
+					type: "Entry",
+					id: sdk.ids?.entry ?? "this entry",
+					space: { sys: { type: "Link", linkType: "Space", id: sdk.ids?.space } },
+					environment: {
+						sys: {
+							type: "Link",
+							linkType: "Environment",
+							id: sdk.ids?.environmentAlias ?? sdk.ids?.environment,
+						},
+					},
+				} as unknown as EntityMetaSysProps);
 			errored.push(failedSys);
 			errorItems.push({ sys: failedSys, failure: parsePublishError(error) });
 			report();
