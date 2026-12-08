@@ -73,11 +73,41 @@ export interface IAllReferences {
 	processedEntryIds: Set<string>;
 }
 
+/** One problem inside a failed publish (e.g. a single unresolvable link). */
+export interface IPublishErrorDetail {
+	/** Contentful validation name, e.g. "notResolvable". */
+	name?: string;
+	message?: string;
+	field?: string;
+	locale?: string;
+	path?: (string | number)[];
+	/** Link target for link-related problems. */
+	link?: { id: string; linkType: string };
+}
+
+/** Parsed publish failure (see parsePublishError). */
+export interface IPublishFailure {
+	message: string;
+	status?: number;
+	/** Contentful error code, e.g. "UnresolvedLinks". */
+	code?: string;
+	requestId?: string;
+	details: IPublishErrorDetail[];
+}
+
+/** A failed publish for one entity, with the reason. */
+export interface IPublishErrorItem {
+	sys: EntityMetaSysProps;
+	failure: IPublishFailure;
+}
+
 export interface IPublishStatus {
 	total: number;
 	published: number;
 	errors: number;
 	errored: EntityMetaSysProps[];
+	/** Same entities as `errored` (plus the main entry), with the reason each failed. */
+	errorItems?: IPublishErrorItem[];
 	isScheduled?: boolean;
 	scheduledTime?: string;
 	scheduledActionIds?: string[];

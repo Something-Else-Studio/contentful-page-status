@@ -180,6 +180,9 @@ export async function fetchReferencesIteratively(
 		referrerEntryId: string;
 		referrerContentType: string;
 		referrerLabel?: string;
+		/** Field and locale on the referrer that holds the link. */
+		field?: string;
+		locale?: string;
 	};
 	const entryReferrers = new Map<string, Referrer[]>();
 	const assetReferrers = new Map<string, Referrer[]>();
@@ -293,9 +296,14 @@ export async function fetchReferencesIteratively(
 				};
 
 				for (const link of links) {
+					const linkReferrer: Referrer = {
+						...referrer,
+						field: link.field,
+						locale: link.locale,
+					};
 					if (link.type === "Asset") {
 						const refs = assetReferrers.get(link.id) ?? [];
-						refs.push(referrer);
+						refs.push(linkReferrer);
 						assetReferrers.set(link.id, refs);
 						if (!trackedAssetIds.has(link.id)) {
 							assetIdsToFetch.add(link.id);
@@ -303,7 +311,7 @@ export async function fetchReferencesIteratively(
 						}
 					} else if (link.type === "Entry") {
 						const refs = entryReferrers.get(link.id) ?? [];
-						refs.push(referrer);
+						refs.push(linkReferrer);
 						entryReferrers.set(link.id, refs);
 						if (!entriesQueued.has(link.id)) {
 							entriesToProcess.push(link.id);
