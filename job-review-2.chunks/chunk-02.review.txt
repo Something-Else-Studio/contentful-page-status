@@ -1,0 +1,18 @@
+## Code review of 6c13668911ef41e740c141a0844923aa1633de9f
+Verdict: NITS
+
+I read only the diff for `src/lib/utils.ts` and `src/locations/Sidebar.tsx`. I found no functional defect in this chunk. The notes below are minor.
+
+**`src/lib/utils.ts`**
+- `collectLinks` stops at the first `Link` node and recurses through everything else. That covers Rich Text `data.target` links, and the depth cap of 50 is enough for realistic documents.
+- `getLinksFromEntry` can now return the same `{type, id}` several times: across locales, across fields, or when the same embedded entry appears repeatedly in one Rich Text field. The per-field/locale tagging is intended, but any caller that counts links or fetches by id should dedupe. I can't see `references.ts` in this chunk, so the other chunk's review should confirm that.
+- Scanning all locales means the downward traversal now follows links that only exist in non-default locales. That is the point of the fix, but it can enlarge the scanned tree and the number of fetches. It is worth knowing about for large spaces.
+- The `Object.values(node as Record<string, unknown>)` recursion walks arbitrary JSON field values, including `Object` fields. This is fine because only well-formed `sys.type === "Link"` objects are matched.
+
+**`src/locations/Sidebar.tsx`**
+- The failure flow is coherent. On `ok === false` the sidebar stays in `Publishing` with `publishFailed` set and the cache cleared. The Refresh button in the note is shown when `errors > 0 || publishFailed`, so it is visible even if no per-item errors were recorded. `publishFailed` is reset at the start of each publish and in `reset`.
+- Residual risk: if `ok` is false and `publishStatus` is still `undefined`, the Publishing note may not render and the user could be stuck. That depends on whether `publish.ts` always calls `setPublishStatus` before returning false. Check this in the other chunk.
+- The `.then` handlers for immediate and scheduled publish are now identical blocks. A shared `handleSettled(ok)` helper would remove the duplication. `entryId` is correctly added to both dependency arrays.
+- The nested JSX for `errorItems` versus the `errored` fallback is large and hard to read inline. Extract it to a small `PublishErrorList` component.
+- The referrer dedupe and "field x, locale" formatting are fine. Entries without `field`/`locale` dedupe on `referrerEntryId` alone, which is the right behaviour.
+- A unit test for `getLinksFromEntry` (multi-locale, Rich Text embedded entry and asset, repeated link) would be worth adding if it isn't already in the other chunk. It is the core of the pre-scan fix.

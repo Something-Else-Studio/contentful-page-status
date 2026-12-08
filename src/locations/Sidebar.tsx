@@ -507,7 +507,7 @@ const Sidebar = () => {
 													</a>
 													: {item.failure.message}
 													{item.failure.code ? ` (${item.failure.code})` : ""}
-													{item.failure.details.map((d, di) => {
+													{(item.failure.details ?? []).map((d, di) => {
 														const href = d.link
 															? linkTargetUrl(d.link, item.sys)
 															: undefined;
@@ -518,7 +518,7 @@ const Sidebar = () => {
 																	<>
 																		{" "}
 																		<a href={href} target="_blank" rel="noreferrer">
-																			open {d.link?.linkType}
+																			look up in this space
 																		</a>
 																	</>
 																)}
@@ -542,9 +542,7 @@ const Sidebar = () => {
 												</ListItem>
 											))}
 								</List>
-								{/* Recovery button so the user is never stuck in the Publishing
-								    note (as happened with VersionMismatch). finish* paths now
-								    also guarantee we leave "Publishing" state. */}
+								{/* Recovery button: always shown on failure so the user is never stuck. */}
 								<Button onClick={handleRefresh} variant="secondary">
 									Refresh
 								</Button>
