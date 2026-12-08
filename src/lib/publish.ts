@@ -185,10 +185,13 @@ export async function doPublish(
 		} catch (error) {
 			logError("Error with main entry:", error);
 			errors++;
-			if (mainSys) {
-				errored.push(mainSys);
-				errorItems.push({ sys: mainSys, failure: parsePublishError(error) });
-			}
+			// If getSys() itself threw, mainSys is unset: fall back to a minimal item so the
+			// error count and the list never disagree.
+			const failedSys =
+				mainSys ??
+				({ type: "Entry", id: sdk.ids?.entry ?? "this entry" } as unknown as EntityMetaSysProps);
+			errored.push(failedSys);
+			errorItems.push({ sys: failedSys, failure: parsePublishError(error) });
 			report();
 		}
 	}

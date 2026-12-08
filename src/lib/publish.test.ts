@@ -47,6 +47,28 @@ describe("doPublish error reporting", () => {
 	});
 });
 
+describe("doPublish when the entry sys cannot be read", () => {
+	it("still lists a fallback item so the error count matches the list", async () => {
+		const sdk: any = {
+			ids: { entry: "abc123" },
+			entry: {
+				getSys: () => {
+					throw new Error("sys unavailable");
+				},
+				publish: vi.fn(),
+			},
+		};
+		const statuses: any[] = [];
+		const ok = await doPublish(info, sdk, (s) => statuses.push(s));
+		expect(ok).toBe(false);
+		const last = statuses[statuses.length - 1];
+		expect(last.errors).toBe(1);
+		expect(last.errorItems).toHaveLength(1);
+		expect(last.errored).toHaveLength(1);
+		expect(last.errorItems[0].sys).toMatchObject({ type: "Entry", id: "abc123" });
+	});
+});
+
 describe("doReversePublish aggregation", () => {
 	const mkSys = (id: string) => ({
 		id,
