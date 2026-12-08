@@ -1,0 +1,32 @@
+{
+ "repo": "Something-Else-Studio/contentful-page-status",
+ "pr": "2",
+ "oid": "30e27a24c2e36f62f3ba8215c92c2764c389d59d",
+ "excerpt": "Page status app showed only 'fails' when publish was rejected. Cause: publish.ts swallowed errors (`catch {}`), main-entry failures were counted but never listed, the UI flipped to Idle right after a failed publish, and the pre-scan ignored Rich Text links and non-en-US locales so unresolvable links (BrightLife Kids 60NHvjiblns1eIKMFCNIAQ -> Brightline entries) weren't flagged.\n\nChanges: parsePublishError (+tests with the known-case shape), errorItems in publish status, failure stays on the Publishing note, getLinksFromEntry covers all locales + Rich Text with field/locale, docs updated. Repo has no dev branch, so base is main. Not merged; shipping needs an app bundle upload (Nick's go).",
+ "cap": 10,
+ "max_lines": 3500,
+ "total_files": 10,
+ "total_lines": 853,
+ "chunks": [
+  {
+   "index": 1,
+   "tag": "01",
+   "files": [
+    "CLAUDE.md",
+    "README.md",
+    "src/lib/publish.test.ts",
+    "src/lib/publish.ts",
+    "src/lib/publishError.test.ts",
+    "src/lib/publishError.ts",
+    "src/lib/references.ts",
+    "src/lib/types.ts",
+    "src/lib/utils.ts",
+    "src/locations/Sidebar.tsx"
+   ],
+   "lines": 853
+  }
+ ],
+ "covered": [],
+ "unreviewed": [],
+ "note": ""
+}

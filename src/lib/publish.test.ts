@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { doPublish } from "./publish";
+import { doPublish, doReversePublish } from "./publish";
 
 const info: any = {
 	draftAssets: [],
@@ -44,5 +44,41 @@ describe("doPublish error reporting", () => {
 			locale: "es-US",
 			link: { id: "x" },
 		});
+	});
+});
+
+describe("doReversePublish aggregation", () => {
+	const mkSys = (id: string) => ({
+		id,
+		type: "Entry",
+		space: { sys: { id: "sp" } },
+		environment: { sys: { id: "master" } },
+	});
+	it("keeps earlier failures in the final status when a later root succeeds", async () => {
+		const sys = mkSys("comp");
+		const sdk: any = {
+			entry: {
+				getSys: () => sys,
+				publish: vi.fn().mockRejectedValue(new Error("Validation error")),
+			},
+			cma: {
+				entry: {
+					get: vi.fn().mockResolvedValue({}),
+					publish: vi.fn().mockResolvedValue({}),
+				},
+			},
+		};
+		const statuses: any[] = [];
+		const ok = await doReversePublish(
+			info,
+			[{ entry: { sys: mkSys("page") }, safe: true } as any],
+			sdk,
+			(s) => statuses.push(s),
+		);
+		expect(ok).toBe(false);
+		const last = statuses[statuses.length - 1];
+		expect(last.errors).toBe(1);
+		expect(last.errorItems[0].sys.id).toBe("comp");
+		expect(last.errorItems[0].failure.message).toBe("Validation error");
 	});
 });

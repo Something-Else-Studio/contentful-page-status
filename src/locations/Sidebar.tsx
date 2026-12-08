@@ -80,6 +80,8 @@ const Sidebar = () => {
 		ReturnType<typeof buildReferenceInformation>
 	>();
 	const [publishStatus, setPublishStatus] = useState<IPublishStatus>();
+	/** True when the last publish settled with ok=false (keeps the Refresh recovery visible). */
+	const [publishFailed, setPublishFailed] = useState(false);
 	const [progress, setProgress] = useState<IProgressStatus>({
 		processed: 0,
 		total: 0,
@@ -129,6 +131,7 @@ const Sidebar = () => {
 		setError(undefined);
 		setProgress({ processed: 0, total: 0, isComplete: false });
 		setPublishStatus(undefined);
+		setPublishFailed(false);
 		setShowScheduleOptions(false);
 	}, []);
 
@@ -278,6 +281,7 @@ const Sidebar = () => {
 	const handlePublish = useCallback(() => {
 		if (!information) return;
 		setStatus("Publishing");
+		setPublishFailed(false);
 
 		const selectedSafeRoots = upstreamRoots.filter(
 			(r) => r.safe && selectedRootIds.has(r.entry.sys.id),
@@ -311,6 +315,7 @@ const Sidebar = () => {
 				// Failure: stay on the Publishing note so the per-item reasons (and
 				// per-field/locale broken-link details) remain visible. The Refresh
 				// button in that note resets state; drop the cache so it rescans fresh.
+				setPublishFailed(true);
 				clearReferenceCache(entryId);
 			})
 			.catch((err) => {
@@ -330,6 +335,7 @@ const Sidebar = () => {
 	const handleScheduledPublish = useCallback(() => {
 		if (!information || !scheduledDate) return;
 		setStatus("Publishing");
+		setPublishFailed(false);
 
 		const selectedSafeRoots = upstreamRoots.filter(
 			(r) => r.safe && selectedRootIds.has(r.entry.sys.id),
@@ -363,6 +369,7 @@ const Sidebar = () => {
 				// Failure: stay on the Publishing note so the per-item reasons (and
 				// per-field/locale broken-link details) remain visible. The Refresh
 				// button in that note resets state; drop the cache so it rescans fresh.
+				setPublishFailed(true);
 				clearReferenceCache(entryId);
 			})
 			.catch((err) => {
@@ -484,7 +491,7 @@ const Sidebar = () => {
 							{publishStatus.isScheduled ? "Scheduled" : "Published"}:{" "}
 							{publishStatus.published}/{publishStatus.total}
 						</Text>
-						{publishStatus.errors > 0 && (
+						{(publishStatus.errors > 0 || publishFailed) && (
 							<>
 								<Text fontColor="red900">Errors: {publishStatus.errors}</Text>
 								<List>
@@ -644,6 +651,15 @@ const Sidebar = () => {
 				slug: details.slug ?? "",
 				message: details.errors?.[0]?.message ?? "Cannot be published",
 				referrers: (details.referrers ?? [])
+					.filter(
+						(r, i, arr) =>
+							arr.findIndex(
+								(o) =>
+									o.referrerEntryId === r.referrerEntryId &&
+									o.field === r.field &&
+									o.locale === r.locale,
+							) === i,
+					)
 					.map((r) => {
 						const where = [
 							r.field ? `field ${r.field}` : "",

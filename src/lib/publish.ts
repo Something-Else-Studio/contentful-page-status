@@ -281,15 +281,36 @@ export async function doReversePublish(
 	options?: { skipComponentPublish?: boolean },
 ): Promise<boolean> {
 	let ok = true;
+	// Failures from earlier steps, carried into every later status so the final
+	// status shown to the user still lists them (each step resets its own counters).
+	const carried: IPublishErrorItem[] = [];
+	let lastStatus: IPublishStatus | undefined;
+
+	const merged = (s: IPublishStatus): IPublishStatus => ({
+		...s,
+		errors: s.errors + carried.length,
+		errored: [...carried.map((c) => c.sys), ...s.errored],
+		errorItems: [...carried, ...(s.errorItems ?? [])],
+	});
+	const stepStatus = (s: IPublishStatus) => {
+		lastStatus = s;
+		setStatus(merged(s));
+	};
+	const finishStep = () => {
+		if (lastStatus?.errorItems) carried.push(...lastStatus.errorItems);
+		lastStatus = undefined;
+	};
 
 	if (!options?.skipComponentPublish) {
-		const componentOk = await doPublish(information, sdk, setStatus, scheduledTime);
+		const componentOk = await doPublish(information, sdk, stepStatus, scheduledTime);
 		if (!componentOk) ok = false;
+		finishStep();
 	}
 
 	for (const root of upstreamRoots.filter((r) => r.safe)) {
-		const rootOk = await republishRoot(root.entry, sdk, setStatus, scheduledTime);
+		const rootOk = await republishRoot(root.entry, sdk, stepStatus, scheduledTime);
 		if (!rootOk) ok = false;
+		finishStep();
 	}
 
 	return ok;
